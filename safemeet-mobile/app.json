@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "SafeMeet",
+    "slug": "safemeet-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/logoSafeMeet.png",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/logoSafeMeet.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#171123"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "pe.edu.ulima.safemeet",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "SafeMeet requiere tu ubicación para mostrarte en el mapa y calcular rutas seguras a tu destino.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Requerido para alertarte de peligros y permitir el seguimiento de emergencia en segundo plano."
+      }
+    },
+    "android": {
+      "package": "pe.edu.ulima.safemeet",
+      "adaptiveIcon": {
+        "backgroundColor": "#171123",
+        "foregroundImage": "./assets/logoSafeMeet.png"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "VIBRATE"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/logoSafeMeet.png"
+    }
+  }
+}

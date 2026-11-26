@@ -1,0 +1,40 @@
+16-3.5-3.8: Pulling from pgrouting/pgrouting
+8d66c163f547: Pulling fs layer
+e763ecdd6345: Pulling fs layer
+4f4fb700ef54: Pulling fs layer
+9f6a1c0e5f9e: Pulling fs layer
+6c39b7450da9: Pulling fs layer
+4559f02e03e1: Pulling fs layer
+8d8a93debc9b: Pulling fs layer
+b068b43f0b64: Pulling fs layer
+126b1508ca46: Pulling fs layer
+d8a6f3b598ea: Pulling fs layer
+e42270c9eb1c: Pulling fs layer
+cf3c9f1d0bb3: Pulling fs layer
+9f6a1c0e5f9e: Already exists
+4559f02e03e1: Already exists
+8d66c163f547: Already exists
+4f4fb700ef54: Already exists
+b068b43f0b64: Already exists
+cf3c9f1d0bb3: Already exists
+8d8a93debc9b: Already exists
+126b1508ca46: Already exists
+d8a6f3b598ea: Already exists
+e42270c9eb1c: Already exists
+e763ecdd6345: Already exists
+6c39b7450da9: Download complete
+9f6a1c0e5f9e: Pull complete
+8d66c163f547: Pull complete
+cf3c9f1d0bb3: Pull complete
+e763ecdd6345: Pull complete
+6c39b7450da9: Pull complete
+b068b43f0b64: Pull complete
+4559f02e03e1: Pull complete
+4f4fb700ef54: Pull complete
+126b1508ca46: Pull complete
+d8a6f3b598ea: Pull complete
+8d8a93debc9b: Pull complete
+e42270c9eb1c: Pull complete
+Digest: sha256:4c480c7f9e25a3490573cd6ef86b286fd21162e288cc355e8da2b52518ef6ab8
+Status: Downloaded newer image for pgrouting/pgrouting:16-3.5-3.8
+docker.io/pgrouting/pgrouting:16-3.5-3.8
