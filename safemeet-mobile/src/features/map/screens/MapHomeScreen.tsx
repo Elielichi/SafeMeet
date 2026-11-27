@@ -4,7 +4,7 @@
  * Sprint 2: búsqueda de ruta, resumen de ruta, navegación, alerta de desvío (HU-1.1–1.4)
  * Sprint 3: FAB de reporte, reporte rápido, validación comunitaria (HU-2.1, 2.2, 2.4)
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   ActivityIndicator,
@@ -22,7 +22,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
   ArrowRight,
-  ChevronLeft,
   ChevronRight,
   CheckCircle2,
   Contact,
@@ -38,7 +37,6 @@ import {
   Share2,
   Settings,
   ShieldCheck,
-  Trash2,
   User as UserIcon,
   X,
 } from 'lucide-react-native';
@@ -58,13 +56,19 @@ import { RouteSearchModal } from '../../routing/components/RouteSearchModal';
 import { RouteSummarySheet } from '../../routing/components/RouteSummarySheet';
 import { RerouteAlertModal } from '../../routing/components/RerouteAlertModal';
 import { useRouteStore } from '../../../store/useRouteStore';
-import type { PlaceSuggestion } from '../../routing/services/routingService';
+import {
+  haversineMeters,
+  PlaceSuggestion,
+} from '../../routing/services/routingService';
 
 // Sprint 3 — reporting
 import { ReportFABMenu } from '../../reporting/components/ReportFABMenu';
 import { QuickReportSheet } from '../../reporting/components/QuickReportSheet';
 import { IncidentValidationSheet } from '../../reporting/components/IncidentValidationSheet';
 import { useReportStore } from '../../../store/useReportStore';
+
+// Sprint 4 — emergency
+import { EmergencyContactsModal } from '../../emergency/components/EmergencyContactsModal';
 
 // ─── Constantes de ruta simulada para modo navegación ─────────────────────────
 const REROUTE_TIMEOUT_MS = 7000; // simula alerta 7s después de iniciar nav
@@ -122,13 +126,9 @@ export const MapHomeScreen: React.FC = () => {
 
   // Modals / sheets
   const [showProfileModal, setShowProfileModal] = useState(false);
-  const [profileSection, setProfileSection] = useState<'main' | 'contacts'>(
-    'main'
-  );
+  const [showEmergencyContacts, setShowEmergencyContacts] = useState(false);
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
-  const [contactNameDraft, setContactNameDraft] = useState('');
-  const [contactPhoneDraft, setContactPhoneDraft] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const [showFABMenu, setShowFABMenu] = useState(false);
   const [showQuickReport, setShowQuickReport] = useState(false);
@@ -136,6 +136,32 @@ export const MapHomeScreen: React.FC = () => {
 
   // Toast de éxito
   const [successToast, setSuccessToast] = useState<string | null>(null);
+
+  // Auto-centrado inicial cuando llega el primer fix real del GPS
+  const hasAutoCenteredRef = useRef(false);
+  useEffect(() => {
+    if (!isMapLoading && hasRealGpsFix && !hasAutoCenteredRef.current) {
+      hasAutoCenteredRef.current = true;
+      mapRef.current?.centerOn(
+        currentLocation.latitude,
+        currentLocation.longitude,
+        16
+      );
+    }
+  }, [isMapLoading, hasRealGpsFix, currentLocation.latitude, currentLocation.longitude]);
+
+  // Mostrar leyenda "Inseguridad / Estado de la vía" solo si hay >= 1 incidencia en radio de 500 m
+  const hasNearbyIncident = useMemo(
+    () =>
+      incidents.some(
+        (inc) =>
+          haversineMeters(currentLocation, {
+            latitude: inc.latitude,
+            longitude: inc.longitude,
+          }) <= 500
+      ),
+    [incidents, currentLocation]
+  );
 
   // ─── Toast helper ──────────────────────────────────────────────────────────
   const showSuccess = (msg: string) => {
@@ -154,27 +180,6 @@ export const MapHomeScreen: React.FC = () => {
     setIsEditingName(false);
     hapticService.light();
     showSuccess('Nombre guardado.');
-  };
-
-  const handleAddEmergencyContact = () => {
-    const name = contactNameDraft.trim();
-    const phone = contactPhoneDraft.trim();
-    if (!name || phone.replace(/\D/g, '').length < 7 || !user) {
-      Alert.alert(
-        'Datos incompletos',
-        'Ingresa el nombre y un teléfono válido para el contacto.'
-      );
-      return;
-    }
-
-    addEmergencyContact(user.id, {
-      id: `contact_${Date.now()}`,
-      name,
-      phone,
-    });
-    setContactNameDraft('');
-    setContactPhoneDraft('');
-    hapticService.light();
   };
 
   const handleShareLocation = async () => {
@@ -363,7 +368,6 @@ export const MapHomeScreen: React.FC = () => {
             <Pressable
               onPress={() => {
                 hapticService.light();
-                setProfileSection('main');
                 setIsEditingName(false);
                 setShowProfileModal(true);
               }}
@@ -513,16 +517,18 @@ export const MapHomeScreen: React.FC = () => {
           pointerEvents="box-none"
         >
           <View style={styles.bottomLeft}>
-            <View style={styles.legendPill}>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: colors.danger }]} />
-                <Text style={styles.legendText}>Inseguridad</Text>
+            {hasNearbyIncident ? (
+              <View style={styles.legendPill}>
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: colors.danger }]} />
+                  <Text style={styles.legendText}>Inseguridad</Text>
+                </View>
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: colors.accent500 }]} />
+                  <Text style={styles.legendText}>Estado de la vía</Text>
+                </View>
               </View>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: colors.accent500 }]} />
-                <Text style={styles.legendText}>Estado de la vía</Text>
-              </View>
-            </View>
+            ) : null}
             <Text style={styles.attribution}>© OpenStreetMap · OpenFreeMap</Text>
           </View>
 
@@ -624,15 +630,6 @@ export const MapHomeScreen: React.FC = () => {
               showsVerticalScrollIndicator={false}
             >
               <View style={styles.profileHeader}>
-                {profileSection === 'contacts' ? (
-                  <Pressable
-                    onPress={() => setProfileSection('main')}
-                    hitSlop={10}
-                    accessibilityLabel="Volver al perfil"
-                  >
-                    <ChevronLeft size={22} color={colors.textSecondary} />
-                  </Pressable>
-                ) : null}
                 <Image
                   source={require('../../../../assets/logoSafeMeet.png')}
                   style={styles.profileLogo}
@@ -640,15 +637,9 @@ export const MapHomeScreen: React.FC = () => {
                 />
                 <View style={styles.profileInfo}>
                   <Text style={styles.profileTitle}>
-                    {profileSection === 'contacts'
-                      ? 'Contactos de emergencia'
-                      : profile?.name || user?.name || 'Cuenta Peatón'}
+                    {profile?.name || user?.name || 'Cuenta Peatón'}
                   </Text>
-                  <Text style={styles.profileUser}>
-                    {profileSection === 'contacts'
-                      ? 'Administra tu lista de contactos'
-                      : user?.identifier}
-                  </Text>
+                  <Text style={styles.profileUser}>{user?.identifier}</Text>
                 </View>
                 <Pressable
                   onPress={() => setShowProfileModal(false)}
@@ -659,174 +650,132 @@ export const MapHomeScreen: React.FC = () => {
                 </Pressable>
               </View>
 
-              {profileSection === 'main' ? (
-                <View style={styles.profileContent}>
-                  <Text style={styles.sectionLabel}>Tu nombre</Text>
-                  {isEditingName ? (
-                    <View style={styles.editNameRow}>
-                      <TextInput
-                        value={nameDraft}
-                        onChangeText={setNameDraft}
-                        placeholder="Escribe tu nombre"
-                        placeholderTextColor={colors.textMuted}
-                        maxLength={60}
-                        autoFocus
-                        returnKeyType="done"
-                        onSubmitEditing={handleSaveName}
-                        style={[styles.profileInput, styles.nameInput]}
-                      />
-                      <Pressable
-                        onPress={handleSaveName}
-                        style={styles.saveNameBtn}
-                        accessibilityLabel="Guardar nombre"
-                      >
-                        <CheckCircle2 size={20} color={colors.safe} />
-                      </Pressable>
-                    </View>
-                  ) : (
-                    <View style={styles.nameDisplayRow}>
-                      <Text style={styles.nameDisplay}>
-                        {profile?.name || user?.name || 'Cuenta Peatón'}
-                      </Text>
-                      <Pressable
-                        onPress={() => {
-                          setNameDraft(profile?.name || user?.name || '');
-                          setIsEditingName(true);
-                        }}
-                        style={styles.changeNameBtn}
-                      >
-                        <Pencil size={15} color={colors.accent500} />
-                        <Text style={styles.changeNameText}>Cambiar</Text>
-                      </Pressable>
-                    </View>
-                  )}
-
-                  <View style={styles.statusRow}>
-                    <ShieldCheck size={16} color={colors.safe} />
-                    <Text style={styles.statusText}>
-                      GPS:{' '}
-                      {isTracking
-                        ? hasRealGpsFix
-                          ? 'Rastreo activo en tiempo real'
-                          : 'Buscando señal satelital...'
-                        : 'Inactivo'}
-                    </Text>
-                  </View>
-
-                  <Pressable
-                    onPress={() => {
-                      setIsEditingName(false);
-                      setProfileSection('contacts');
-                    }}
-                    style={styles.profileAction}
-                  >
-                    <Contact size={19} color={colors.textPrimary} />
-                    <Text style={styles.profileActionText}>
-                      Ver contactos de emergencia
-                    </Text>
-                    <ChevronRight size={18} color={colors.textMuted} />
-                  </Pressable>
-
-                  <Pressable
-                    onPress={handleShareLocation}
-                    style={styles.profileAction}
-                  >
-                    <Share2 size={19} color={colors.textPrimary} />
-                    <Text style={styles.profileActionText}>
-                      Compartir ubicación
-                    </Text>
-                    <ChevronRight size={18} color={colors.textMuted} />
-                  </Pressable>
-
-                  {mapLoadMs !== null ? (
-                    <Text style={styles.metricText}>
-                      Mapa cargó en {mapLoadMs} ms · {incidents.length} incidentes activos
-                    </Text>
-                  ) : null}
-
-                  <Pressable
-                    onPress={() => {
-                      setShowProfileModal(false);
-                      hapticService.light();
-                      logout();
-                    }}
-                    style={styles.logoutBtn}
-                  >
-                    <LogOut size={18} color="#FF7A52" />
-                    <Text style={styles.logoutBtnText}>Cerrar sesión</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                <View style={styles.profileContent}>
-                  <View style={styles.contactForm}>
+              <View style={styles.profileContent}>
+                <Text style={styles.sectionLabel}>Tu nombre</Text>
+                {isEditingName ? (
+                  <View style={styles.editNameRow}>
                     <TextInput
-                      value={contactNameDraft}
-                      onChangeText={setContactNameDraft}
-                      placeholder="Nombre del contacto"
+                      value={nameDraft}
+                      onChangeText={setNameDraft}
+                      placeholder="Escribe tu nombre"
                       placeholderTextColor={colors.textMuted}
                       maxLength={60}
-                      style={styles.profileInput}
-                    />
-                    <TextInput
-                      value={contactPhoneDraft}
-                      onChangeText={setContactPhoneDraft}
-                      placeholder="Teléfono"
-                      placeholderTextColor={colors.textMuted}
-                      keyboardType="phone-pad"
-                      maxLength={20}
-                      style={styles.profileInput}
+                      autoFocus
+                      returnKeyType="done"
+                      onSubmitEditing={handleSaveName}
+                      style={[styles.profileInput, styles.nameInput]}
                     />
                     <Pressable
-                      onPress={handleAddEmergencyContact}
-                      style={styles.addContactBtn}
+                      onPress={handleSaveName}
+                      style={styles.saveNameBtn}
+                      accessibilityLabel="Guardar nombre"
                     >
-                      <Plus size={18} color={colors.textInverse} />
-                      <Text style={styles.addContactText}>Agregar contacto</Text>
+                      <CheckCircle2 size={20} color={colors.safe} />
                     </Pressable>
                   </View>
-
-                  {profile?.emergencyContacts.length ? (
-                    profile.emergencyContacts.map((contact) => (
-                      <View key={contact.id} style={styles.contactRow}>
-                        <View style={styles.contactDetails}>
-                          <Text style={styles.contactName}>{contact.name}</Text>
-                          <Text style={styles.contactPhone}>{contact.phone}</Text>
-                        </View>
-                        <Pressable
-                          onPress={() =>
-                            Alert.alert(
-                              'Eliminar contacto',
-                              `¿Quieres eliminar a ${contact.name} de tus contactos de emergencia?`,
-                              [
-                                { text: 'Cancelar', style: 'cancel' },
-                                {
-                                  text: 'Eliminar',
-                                  style: 'destructive',
-                                  onPress: () =>
-                                    user &&
-                                    removeEmergencyContact(user.id, contact.id),
-                                },
-                              ]
-                            )
-                          }
-                          hitSlop={10}
-                          accessibilityLabel={`Eliminar a ${contact.name}`}
-                        >
-                          <Trash2 size={18} color={colors.danger} />
-                        </Pressable>
-                      </View>
-                    ))
-                  ) : (
-                    <Text style={styles.emptyContactsText}>
-                      Aún no agregas contactos de emergencia.
+                ) : (
+                  <View style={styles.nameDisplayRow}>
+                    <Text style={styles.nameDisplay}>
+                      {profile?.name || user?.name || 'Cuenta Peatón'}
                     </Text>
-                  )}
+                    <Pressable
+                      onPress={() => {
+                        setNameDraft(profile?.name || user?.name || '');
+                        setIsEditingName(true);
+                      }}
+                      style={styles.changeNameBtn}
+                    >
+                      <Pencil size={15} color={colors.accent500} />
+                      <Text style={styles.changeNameText}>Cambiar</Text>
+                    </Pressable>
+                  </View>
+                )}
+
+                <View style={styles.statusRow}>
+                  <ShieldCheck size={16} color={colors.safe} />
+                  <Text style={styles.statusText}>
+                    GPS:{' '}
+                    {isTracking
+                      ? hasRealGpsFix
+                        ? 'Rastreo activo en tiempo real'
+                        : 'Buscando señal satelital...'
+                      : 'Inactivo'}
+                  </Text>
                 </View>
-              )}
+
+                <Pressable
+                  onPress={() => {
+                    hapticService.light();
+                    setIsEditingName(false);
+                    setShowProfileModal(false);
+                    setTimeout(() => setShowEmergencyContacts(true), 180);
+                  }}
+                  style={styles.profileAction}
+                >
+                  <Contact size={19} color={colors.textPrimary} />
+                  <Text style={styles.profileActionText}>
+                    Gestionar contactos de emergencia
+                  </Text>
+                  <ChevronRight size={18} color={colors.textMuted} />
+                </Pressable>
+
+                <Pressable
+                  onPress={handleShareLocation}
+                  style={styles.profileAction}
+                >
+                  <Share2 size={19} color={colors.textPrimary} />
+                  <Text style={styles.profileActionText}>
+                    Compartir ubicación
+                  </Text>
+                  <ChevronRight size={18} color={colors.textMuted} />
+                </Pressable>
+
+                {mapLoadMs !== null ? (
+                  <Text style={styles.metricText}>
+                    Mapa cargó en {mapLoadMs} ms · {incidents.length} incidentes activos
+                  </Text>
+                ) : null}
+
+                <Pressable
+                  onPress={() => {
+                    setShowProfileModal(false);
+                    hapticService.light();
+                    logout();
+                  }}
+                  style={styles.logoutBtn}
+                >
+                  <LogOut size={18} color="#FF7A52" />
+                  <Text style={styles.logoutBtnText}>Cerrar sesión</Text>
+                </Pressable>
+              </View>
             </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* Sprint 4 — Contactos de Emergencia (HU-4.3) */}
+      <EmergencyContactsModal
+        visible={showEmergencyContacts}
+        contacts={profile?.emergencyContacts ?? []}
+        userLocation={currentLocation}
+        hasRealGpsFix={hasRealGpsFix}
+        destination={destination}
+        onClose={() => setShowEmergencyContacts(false)}
+        onAddContact={(contact) => {
+          if (user) {
+            addEmergencyContact(user.id, contact);
+            showSuccess(`Contacto ${contact.name} guardado`);
+          }
+        }}
+        onRemoveContact={(contactId) => {
+          if (user) {
+            removeEmergencyContact(user.id, contactId);
+          }
+        }}
+        onRouteSent={(contactName) => {
+          showSuccess(`Ruta compartida con ${contactName}`);
+        }}
+      />
     </View>
   );
 };
@@ -1327,53 +1276,6 @@ const styles = StyleSheet.create({
   metricText: {
     color: colors.textMuted,
     fontSize: 12,
-  },
-  contactForm: {
-    gap: 10,
-  },
-  addContactBtn: {
-    minHeight: 46,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    borderRadius: radii.md,
-    backgroundColor: colors.accent500,
-  },
-  addContactText: {
-    color: colors.textInverse,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  contactRow: {
-    minHeight: 60,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 12,
-    borderRadius: radii.md,
-    backgroundColor: colors.bgInput,
-    borderWidth: 1,
-    borderColor: colors.bgBorder,
-  },
-  contactDetails: {
-    flex: 1,
-    gap: 3,
-  },
-  contactName: {
-    color: colors.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  contactPhone: {
-    color: colors.textSecondary,
-    fontSize: 13,
-  },
-  emptyContactsText: {
-    color: colors.textMuted,
-    fontSize: 13,
-    textAlign: 'center',
-    paddingVertical: 12,
   },
   logoutBtn: {
     flexDirection: 'row',
