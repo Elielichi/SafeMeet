@@ -21,6 +21,7 @@ services:
     environment:
       PORT: 3001
       DATABASE_URL: postgres://safemeet:safemeet@db:5432/safemeet
+      JWT_SECRET: safemeet-dev-secret-change-in-prod
       NOMINATIM_URL: https://nominatim.openstreetmap.org
       NOMINATIM_USER_AGENT: SafeMeet/0.1 (development@localhost)
       CORS_ORIGIN: http://localhost:5173,http://localhost:8081,http://localhost:19006

@@ -2,31 +2,48 @@
 
 ## Arranque local
 
-1. Copia `.env.example` como `.env` y ajusta los valores.
+1. Copia `.env.example` como `.env` y ajusta los valores (`JWT_SECRET`, `DATABASE_URL`).
 2. Inicia PostGIS/pgRouting y la API: `docker compose up --build -d`.
-3. Importa la red vial peatonal de Lima en `ways` con `osm2pgrouting`. La tabla debe conservar `id`, `source`, `target`, `cost`, `reverse_cost`, `length_m` y `geom`.
-4. Comprueba la API en `http://localhost:3001/health`.
+3. Ejecuta las migraciones y el seed inicial de Miraflores:
+   - `npm run db:migrate`
+   - `npm run db:seed`
+4. Comprueba la API en `http://localhost:3001/health` y la documentación OpenAPI en `http://localhost:3001/docs`.
 
-## Endpoints
+## Endpoints (Release 1)
 
+### Salud y Geocodificación
 - `GET /health`
+- `GET /docs` (Swagger / OpenAPI 3.0)
 - `GET /api/geocoding/search?q=Parque+Kennedy`
-- `POST /api/routes` con `{ origin, destination, filters }`, donde cada punto tiene `{ lat, lng }`.
 
-La API no simula la ruta: ejecuta `pgr_dijkstra` sobre `ways`, incorpora penalizaciones de `citizen_reports` y devuelve una `Feature` GeoJSON con geometría, metros y segundos.
+### Sprint 1 — Autenticación y Perfil
+- `POST /api/v1/auth/register`
+- `POST /api/v1/auth/verify`
+- `POST /api/v1/auth/resend-code`
+- `POST /api/v1/auth/login`
+- `GET /api/v1/profile` / `PATCH /api/v1/profile`
 
-## Conectar la aplicación móvil
+### Sprint 2 — Enrutamiento Peatonal Seguro (pgRouting)
+- `POST /api/routes` y `POST /api/v1/routes/calculate`
+- `POST /api/v1/routes/check-hazards`
 
-La app móvil usa `POST /api/routes` al calcular una ruta. Por defecto apunta a `http://10.0.2.2:3001` en el emulador Android y a `http://localhost:3001` en iOS Simulator y web.
+### Sprint 3 — Crowdsourcing y Validación Comunitaria
+- `GET /api/v1/reports`
+- `POST /api/v1/reports`
+- `POST /api/v1/reports/:id/validate`
 
-Para un teléfono físico, crea `safemeet-mobile/.env` con la IP local del equipo que ejecuta Docker:
+### Sprint 4 — Contactos de Emergencia, Seguimiento y SOS
+- `GET /api/v1/emergency/contacts`
+- `POST /api/v1/emergency/contacts`
+- `DELETE /api/v1/emergency/contacts/:id`
+- `POST /api/v1/emergency/share-session`
+- `PATCH /api/v1/emergency/share-session/:token`
+- `GET /api/v1/emergency/share-session/:token`
+- `POST /api/v1/emergency/panic`
 
-```env
-EXPO_PUBLIC_API_URL=http://192.168.1.25:3001
-```
+## Pruebas
+- Unitarias: `npm test`
+- Verificación DoD (20 concurrentes < 5 s contra servidor activo): `node scripts/verify-dod.mjs`
 
-Reemplaza la IP por la de tu equipo y reinicia Expo después de cambiarla. El teléfono y el equipo deben estar en la misma red. La ruta real requiere que `ways` tenga la red vial importada; sin ella, la API responde que no encontró una ruta conectada.
-
-## Importación de OSM
-
-Descarga `peru-latest.osm.pbf` desde Geofabrik y filtra la red peatonal antes de importarla. En producción, la importación debe ejecutarse como un job separado y la topología se debe validar con `pgr_analyzeGraph`.
+## Importación completa de Lima (OSM)
+Usa `scripts/import-lima-osm.sh` para descargar `peru-latest.osm.pbf` desde Geofabrik, filtrar vías peatonales con `osmium` e importarlas con `osm2pgrouting`.

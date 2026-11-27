@@ -1,11 +1,29 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
+import swagger from "@fastify/swagger";
+import swaggerUi from "@fastify/swagger-ui";
 import { pool } from "./db.js";
+import { registerAuth } from "./auth.js";
+import { registerEmergency } from "./emergency.js";
+import { registerReports } from "./reports.js";
 import { searchPlaces } from "./nominatim.js";
-import { calculateRoute } from "./routing.js";
+import { calculateRoute, checkRouteHazards } from "./routing.js";
 
 const app = Fastify({ logger: true });
 await app.register(cors, { origin: process.env.CORS_ORIGIN?.split(",") ?? true });
+await app.register(swagger, {
+  openapi: {
+    info: {
+      title: "SafeMeet API",
+      description: "API geoespacial para navegación peatonal segura, crowdsourcing y emergencia (Release 1 MVP).",
+      version: "1.0.0",
+    },
+  },
+});
+await app.register(swaggerUi, { routePrefix: "/docs" });
+await registerAuth(app);
+await registerReports(app);
+await registerEmergency(app);
 
 app.get("/health", async () => {
   await pool.query("SELECT 1");
@@ -22,6 +40,20 @@ app.post("/api/routes", async (request, reply) => {
   const body = request.body;
   if (!validPoint(body?.origin) || !validPoint(body?.destination)) return reply.code(400).send({ message: "origin y destination requieren lat y lng válidos." });
   return calculateRoute(body);
+});
+
+app.post("/api/v1/routes/calculate", async (request, reply) => {
+  const body = request.body;
+  if (!validPoint(body?.origin) || !validPoint(body?.destination)) return reply.code(400).send({ message: "origin y destination requieren lat y lng válidos." });
+  return calculateRoute(body);
+});
+
+app.post("/api/v1/routes/check-hazards", async (request, reply) => {
+  const body = request.body;
+  if (!validPoint(body?.currentLocation)) {
+    return reply.code(400).send({ message: "currentLocation requiere lat y lng válidos." });
+  }
+  return checkRouteHazards(body);
 });
 
 function validPoint(point) {

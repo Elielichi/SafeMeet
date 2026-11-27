@@ -347,27 +347,44 @@ export async function calculateBackendSafeRoute(
     safeCoordinates.push([destination.longitude, destination.latitude]);
   }
 
+  const penalizedSegments = Array.isArray(payload.properties.penalizedSegments)
+    ? (payload.properties.penalizedSegments as PenalizedSegment[])
+    : [];
+  const avoidedSegmentsCount =
+    typeof payload.properties.avoidedSegmentsCount === 'number'
+      ? payload.properties.avoidedSegmentsCount
+      : penalizedSegments.length;
+  const backendNext = isRecord(payload.properties.nextInstruction)
+    ? payload.properties.nextInstruction
+    : null;
+
   return {
     id: `rt_backend_${Date.now()}`,
     routeProvider: 'backend',
     safeCoordinates,
     detourCoordinates: safeCoordinates,
-    penalizedSegments: [],
+    penalizedSegments,
     distanceMeters: Math.round(distance),
     estimatedMinutes: Math.max(1, Math.ceil(duration / 60)),
     safetyScore: Math.round(safetyScore),
-    avoidedSegmentsCount: 0,
+    avoidedSegmentsCount,
     nextInstruction: {
-      distanceMeters: Math.round(
-        haversineMeters(
-          { latitude: safeCoordinates[0][1], longitude: safeCoordinates[0][0] },
-          {
-            latitude: safeCoordinates[1][1],
-            longitude: safeCoordinates[1][0],
-          }
-        )
-      ),
-      text: `Sigue la ruta segura hacia ${destination.name}`,
+      distanceMeters:
+        backendNext && typeof backendNext.distanceMeters === 'number'
+          ? backendNext.distanceMeters
+          : Math.round(
+              haversineMeters(
+                { latitude: safeCoordinates[0][1], longitude: safeCoordinates[0][0] },
+                {
+                  latitude: safeCoordinates[1][1],
+                  longitude: safeCoordinates[1][0],
+                }
+              )
+            ),
+      text:
+        backendNext && typeof backendNext.text === 'string'
+          ? backendNext.text
+          : `Sigue la ruta segura hacia ${destination.name}`,
     },
   };
 }
