@@ -46,6 +46,15 @@ const SLIDES: OnboardingSlide[] = [
     image: require('../../../../assets/onboarding/onboarding_2_crowdsourcing.jpg'),
   },
   {
+    id: 'group',
+    badge: 'Encuentros Grupales',
+    badgeColor: colors.accent500,
+    title: 'Reúnete en un punto medio seguro',
+    description:
+      'Crea o únete a una sala grupal, calcula el punto equitativo libre de alertas y elige un local seguro para todos.',
+    image: require('../../../../assets/onboarding/onboarding_4_group.jpg'),
+  },
+  {
     id: 'emergency',
     badge: 'Red de Confianza',
     badgeColor: colors.brand600,

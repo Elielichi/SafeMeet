@@ -53,6 +53,21 @@ export function computeUpdatedWeight(canonicalTag, upvotes, downvotes) {
   return Number(Math.min(5, Math.max(0.25, baseWeight * ratio * (1 + upvotes * 0.1))).toFixed(2));
 }
 
+export function extractVoiceMetadata(transcript, fallbackStreet) {
+  const text = String(transcript || "").toLowerCase();
+  const detectedTags = [];
+  if (/(robo|robaron|celular|arrebato|moto|cartera)/.test(text)) detectedTags.push("robo");
+  if (/(insegur|peligr|sospech|asalt|armad|amenaza)/.test(text)) detectedTags.push("inseguro");
+  if (/(oscur|luz|ilumin|poste|foco|apagad)/.test(text)) detectedTags.push("mal_iluminado");
+  if (/(suci|basura|escombro|hueco|obstru)/.test(text)) detectedTags.push("sucio");
+  if (detectedTags.length === 0) detectedTags.push("inseguro");
+
+  return {
+    detectedTags: [...new Set(detectedTags)],
+    detectedStreet: fallbackStreet || "Tramo reportado por voz",
+  };
+}
+
 function formatReportedAgo(createdAt) {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(createdAt).getTime()) / 1000));
   if (diffSec < 60) return "ahora mismo";
@@ -77,6 +92,8 @@ function serializeReport(row) {
     upvotes: Number(row.upvotes ?? 1),
     downvotes: Number(row.downvotes ?? 0),
     weight: Number(row.weight),
+    source: row.source || "quick_tag",
+    transcript: row.transcript ?? undefined,
     reportedAgo: formatReportedAgo(row.created_at),
     expiresAt: row.expires_at,
   };
@@ -190,6 +207,59 @@ export async function registerReports(app) {
     }
 
     return reply.code(201).send({ reports: created });
+  });
+
+  // HU-2.3 (Release 2 Sprint 1): Ingesta de reporte por nota de voz y extracción de metadatos
+  app.post("/api/v1/reports/voice", async (request, reply) => {
+    const body = request.body ?? {};
+    const lat = Number(body.latitude ?? body.lat);
+    const lng = Number(body.longitude ?? body.lng);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      Math.abs(lat) > 90 ||
+      Math.abs(lng) > 180
+    ) {
+      throw createHttpError(400, "Se requieren coordenadas válidas (latitude/longitude).");
+    }
+
+    const durationSeconds = Math.max(1, Math.min(180, Math.round(Number(body.durationSeconds) || 5)));
+    const street = typeof body.street === "string" ? body.street.trim().slice(0, 140) : null;
+    const rawTranscript = typeof body.transcript === "string" ? body.transcript.trim() : "";
+    const transcript =
+      rawTranscript ||
+      `Reporte de voz (${durationSeconds} s) en ${street || "la zona"}: alerta de riesgo peatonal reportada en tiempo real.`;
+
+    const { detectedTags, detectedStreet } = extractVoiceMetadata(transcript, street);
+    const canonicalTags = [...new Set(detectedTags.map(normalizeReportTag).filter(Boolean))];
+    const userId = await tryGetOptionalUserId(request);
+    const created = [];
+
+    for (let idx = 0; idx < canonicalTags.length; idx += 1) {
+      const tag = canonicalTags[idx];
+      const { baseWeight } = getTagMetadata(tag);
+      const offset = idx * 0.0001;
+      const inserted = await query(
+        `
+        INSERT INTO citizen_reports (
+          user_id, tag, location, street, weight, upvotes, downvotes, status,
+          source, transcript, audio_duration_sec
+        )
+        VALUES ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326), $5, $6, 1, 0, 'active', 'voice_note', $7, $8)
+        RETURNING id, tag, street, upvotes, downvotes, weight, source, transcript, created_at, expires_at,
+                  ST_Y(location) AS lat, ST_X(location) AS lng;
+        `,
+        [userId, tag, lng + offset, lat + offset, detectedStreet, baseWeight, transcript, durationSeconds]
+      );
+      created.push(serializeReport(inserted.rows[0]));
+    }
+
+    return reply.code(201).send({
+      transcript,
+      detectedTags,
+      detectedStreet,
+      reports: created,
+    });
   });
 
   // HU-2.4: Validación comunitaria ("Sigue ocurriendo" vs "Ya no está")

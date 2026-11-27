@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   computeUpdatedWeight,
+  extractVoiceMetadata,
   getTagMetadata,
   normalizeReportTag,
 } from "../src/reports.js";
@@ -27,4 +28,13 @@ test("computeUpdatedWeight increases with confirmations and decreases on dismiss
   assert.ok(confirmed > initial);
   assert.ok(dismissed < initial);
   assert.ok(dismissed >= 0.25);
+});
+
+test("extractVoiceMetadata detects tags from Spanish voice transcript", () => {
+  const meta = extractVoiceMetadata(
+    "Hay dos tipos en moto mirando a la gente con celular, está muy oscuro",
+    "Av. José Larco, cuadra 4"
+  );
+  assert.deepEqual(meta.detectedTags, ["robo", "mal_iluminado"]);
+  assert.equal(meta.detectedStreet, "Av. José Larco, cuadra 4");
 });

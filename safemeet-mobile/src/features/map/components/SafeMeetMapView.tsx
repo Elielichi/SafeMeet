@@ -13,6 +13,11 @@ import {
 } from '../../../core/config/mapConfig';
 import { colors } from '../../../core/theme/tokens';
 import type { Coordinates } from '../../../store/useLocationStore';
+import type {
+  GroupMidpoint,
+  GroupParticipant,
+  GroupVenue,
+} from '../../../store/useGroupStore';
 import type { MapIncident } from '../data/mockIncidents';
 import type { SafeRouteResult } from '../../routing/services/routingService';
 
@@ -31,6 +36,10 @@ interface SafeMeetMapViewProps {
   routeResult?: SafeRouteResult | null;
   destination?: Coordinates | null;
   showDetourPreview?: boolean;
+  groupParticipants?: GroupParticipant[];
+  groupMidpoint?: GroupMidpoint | null;
+  groupVenues?: GroupVenue[];
+  selectedVenueId?: string | null;
   onMapReady?: (loadTimeMs: number) => void;
   onMapError?: (message: string) => void;
   onSelectIncident?: (incident: MapIncident) => void;
@@ -49,6 +58,10 @@ export const SafeMeetMapView = forwardRef<SafeMeetMapRef, SafeMeetMapViewProps>(
       routeResult = null,
       destination = null,
       showDetourPreview = false,
+      groupParticipants = [],
+      groupMidpoint = null,
+      groupVenues = [],
+      selectedVenueId = null,
       onMapReady,
       onMapError,
       onSelectIncident,
@@ -98,6 +111,16 @@ export const SafeMeetMapView = forwardRef<SafeMeetMapRef, SafeMeetMapViewProps>(
         showDetourPreview,
       });
     }, [routeResult, destination, showDetourPreview]);
+
+    // Actualizar marcadores, punto medio y locales de sala grupal (Release 2 Sprint 2, 3 y 4)
+    useEffect(() => {
+      sendCommand('UPDATE_GROUP_PARTICIPANTS', {
+        participants: groupParticipants,
+        midpoint: groupMidpoint,
+        venues: groupVenues,
+        selectedVenueId,
+      });
+    }, [groupParticipants, groupMidpoint, groupVenues, selectedVenueId]);
 
     const htmlContent = useMemo(() => {
       const styleJson = JSON.stringify(SAFEMEET_MAP_STYLE);
@@ -399,6 +422,105 @@ export const SafeMeetMapView = forwardRef<SafeMeetMapRef, SafeMeetMapViewProps>(
           }
         });
 
+        // 4. Participantes y Punto Medio de Sala Grupal (Release 2 Sprint 2 & 3)
+        map.addSource('group-midpoint-lines', { type: 'geojson', data: emptyFC });
+        map.addLayer({
+          id: 'group-midpoint-lines-layer',
+          type: 'line',
+          source: 'group-midpoint-lines',
+          paint: {
+            'line-color': '#A7D49B',
+            'line-width': 2.5,
+            'line-dasharray': [2, 2],
+            'line-opacity': 0.8
+          }
+        });
+
+        map.addSource('group-midpoint-zone', { type: 'geojson', data: emptyFC });
+        map.addLayer({
+          id: 'group-midpoint-radius',
+          type: 'circle',
+          source: 'group-midpoint-zone',
+          paint: {
+            'circle-radius': 46,
+            'circle-color': '#127475',
+            'circle-opacity': 0.2,
+            'circle-stroke-width': 2,
+            'circle-stroke-color': '#A7D49B'
+          }
+        });
+        map.addLayer({
+          id: 'group-midpoint-core',
+          type: 'circle',
+          source: 'group-midpoint-zone',
+          paint: {
+            'circle-radius': 10,
+            'circle-color': '#127475',
+            'circle-stroke-width': 3,
+            'circle-stroke-color': '#F5F3F7'
+          }
+        });
+
+        map.addSource('group-venues', { type: 'geojson', data: emptyFC });
+        map.addLayer({
+          id: 'group-venues-circle',
+          type: 'circle',
+          source: 'group-venues',
+          paint: {
+            'circle-radius': ['case', ['get', 'selected'], 15, 11],
+            'circle-color': ['case', ['get', 'selected'], '#D3D949', '#F5F3F7'],
+            'circle-stroke-width': 2.5,
+            'circle-stroke-color': '#171123'
+          }
+        });
+        map.addLayer({
+          id: 'group-venues-label',
+          type: 'symbol',
+          source: 'group-venues',
+          layout: {
+            'text-field': ['get', 'name'],
+            'text-font': ['Noto Sans Regular'],
+            'text-size': 11,
+            'text-offset': [0, 1.8],
+            'text-allow-overlap': false
+          },
+          paint: {
+            'text-color': ['case', ['get', 'selected'], '#D3D949', '#F5F3F7'],
+            'text-halo-color': '#171123',
+            'text-halo-width': 2
+          }
+        });
+
+        map.addSource('group-participants', { type: 'geojson', data: emptyFC });
+        map.addLayer({
+          id: 'group-participants-circle',
+          type: 'circle',
+          source: 'group-participants',
+          paint: {
+            'circle-radius': 15,
+            'circle-color': ['get', 'color'],
+            'circle-stroke-width': 3,
+            'circle-stroke-color': '#171123'
+          }
+        });
+        map.addLayer({
+          id: 'group-participants-label',
+          type: 'symbol',
+          source: 'group-participants',
+          layout: {
+            'text-field': ['get', 'label'],
+            'text-font': ['Noto Sans Regular'],
+            'text-size': 12,
+            'text-offset': [0, 1.8],
+            'text-allow-overlap': true
+          },
+          paint: {
+            'text-color': '#F5F3F7',
+            'text-halo-color': '#171123',
+            'text-halo-width': 2
+          }
+        });
+
         post('MAP_READY', {});
       });
 
@@ -519,6 +641,86 @@ export const SafeMeetMapView = forwardRef<SafeMeetMapRef, SafeMeetMapViewProps>(
             }
             break;
           }
+          case 'UPDATE_GROUP_PARTICIPANTS': {
+            const src = map.getSource('group-participants');
+            const zoneSrc = map.getSource('group-midpoint-zone');
+            const linesSrc = map.getSource('group-midpoint-lines');
+            const venuesSrc = map.getSource('group-venues');
+            const palette = ['#127475', '#D3D949', '#A7D49B', '#B8A8C9'];
+            const list = (cmd.payload.participants || []).filter(
+              p => typeof p.latitude === 'number' && typeof p.longitude === 'number'
+            );
+            const midpoint = cmd.payload.midpoint;
+            const venues = cmd.payload.venues || [];
+            const selectedVenueId = cmd.payload.selectedVenueId;
+
+            if (venuesSrc) {
+              venuesSrc.setData({
+                type: 'FeatureCollection',
+                features: venues.map(v => ({
+                  type: 'Feature',
+                  geometry: { type: 'Point', coordinates: [v.longitude, v.latitude] },
+                  properties: {
+                    id: v.id,
+                    name: v.name,
+                    selected: v.id === selectedVenueId
+                  }
+                }))
+              });
+            }
+
+            if (src) {
+              src.setData({
+                type: 'FeatureCollection',
+                features: list.map((p, idx) => ({
+                  type: 'Feature',
+                  geometry: { type: 'Point', coordinates: [p.longitude, p.latitude] },
+                  properties: {
+                    id: p.id,
+                    label: p.name,
+                    color: palette[idx % palette.length]
+                  }
+                }))
+              });
+            }
+
+            if (zoneSrc) {
+              zoneSrc.setData(
+                midpoint
+                  ? {
+                      type: 'FeatureCollection',
+                      features: [{
+                        type: 'Feature',
+                        geometry: { type: 'Point', coordinates: [midpoint.longitude, midpoint.latitude] },
+                        properties: {}
+                      }]
+                    }
+                  : emptyFC
+              );
+            }
+
+            if (linesSrc) {
+              linesSrc.setData(
+                midpoint && list.length > 0
+                  ? {
+                      type: 'FeatureCollection',
+                      features: list.map(p => ({
+                        type: 'Feature',
+                        geometry: {
+                          type: 'LineString',
+                          coordinates: [
+                            [p.longitude, p.latitude],
+                            [midpoint.longitude, midpoint.latitude]
+                          ]
+                        },
+                        properties: {}
+                      }))
+                    }
+                  : emptyFC
+              );
+            }
+            break;
+          }
         }
       };
     })();
@@ -546,6 +748,12 @@ export const SafeMeetMapView = forwardRef<SafeMeetMapRef, SafeMeetMapViewProps>(
               routeResult,
               destination,
               showDetourPreview,
+            });
+          }
+          if (groupParticipants.length > 0 || groupMidpoint) {
+            sendCommand('UPDATE_GROUP_PARTICIPANTS', {
+              participants: groupParticipants,
+              midpoint: groupMidpoint,
             });
           }
         } else if (msg.type === 'MAP_ERROR') {

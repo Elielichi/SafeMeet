@@ -18,10 +18,10 @@ export const RerouteAlertModal: React.FC<RerouteAlertModalProps> = ({
   onKeepRoute,
 }) => {
   const insets = useSafeAreaInsets();
-  const [secondsLeft, setSecondsLeft] = useState(8);
+  const [secondsLeft, setSecondsLeft] = useState(10);
 
   useEffect(() => {
-    setSecondsLeft(8);
+    setSecondsLeft(10);
     const interval = setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -35,7 +35,7 @@ export const RerouteAlertModal: React.FC<RerouteAlertModalProps> = ({
     return () => clearInterval(interval);
   }, [alert.id, onKeepRoute]);
 
-  const progressPct = (secondsLeft / 8) * 100;
+  const progressPct = (secondsLeft / 10) * 100;
 
   return (
     <View style={[styles.container, { bottom: insets.bottom + 14 }]}>

@@ -89,9 +89,11 @@ export const QuickReportSheet: React.FC<QuickReportSheetProps> = ({
   const { addReport } = useReportStore();
   const [selected, setSelected] = useState<Set<IncidentTag>>(new Set());
   const [sending, setSending] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   const toggleTag = (id: IncidentTag) => {
     hapticService.light();
+    setValidationError(null);
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -101,7 +103,12 @@ export const QuickReportSheet: React.FC<QuickReportSheetProps> = ({
   };
 
   const handleSend = async () => {
-    if (selected.size === 0 || sending) return;
+    if (sending) return;
+    if (selected.size === 0) {
+      hapticService.error();
+      setValidationError('Selecciona al menos una etiqueta');
+      return;
+    }
     hapticService.success();
     setSending(true);
 
@@ -212,22 +219,31 @@ export const QuickReportSheet: React.FC<QuickReportSheetProps> = ({
             🔒 Tu identidad permanece anónima ante otros usuarios
           </Text>
 
+          {validationError ? (
+            <Text style={styles.validationErrorText}>{validationError}</Text>
+          ) : null}
+
           {/* CTA */}
           <Pressable
             onPress={handleSend}
-            disabled={selected.size === 0 || sending}
+            disabled={sending}
             style={({ pressed }) => [
               styles.sendBtn,
-              (selected.size === 0 || sending) && styles.sendBtnDisabled,
-              pressed && selected.size > 0 && { opacity: 0.88 },
+              selected.size === 0 && styles.sendBtnDisabled,
+              pressed && !sending && { opacity: 0.88 },
             ]}
             accessibilityLabel="Enviar reporte"
           >
-            <Text style={styles.sendBtnText}>
+            <Text
+              style={[
+                styles.sendBtnText,
+                selected.size === 0 && { color: colors.textSecondary },
+              ]}
+            >
               {sending
                 ? 'Enviando...'
                 : selected.size === 0
-                ? 'Selecciona al menos una etiqueta'
+                ? 'Enviar reporte'
                 : `Enviar reporte · ${selected.size} etiqueta${selected.size > 1 ? 's' : ''}`}
             </Text>
           </Pressable>
@@ -339,7 +355,14 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 12,
     textAlign: 'center',
-    marginBottom: 16,
+    marginBottom: 12,
+  },
+  validationErrorText: {
+    color: '#FF7A52',
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginBottom: 10,
   },
   sendBtn: {
     height: 54,

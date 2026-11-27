@@ -20,12 +20,14 @@ interface ReportFABMenuProps {
   visible: boolean;
   onClose: () => void;
   onQuickReport: () => void;
+  onVoiceReport: () => void;
 }
 
 export const ReportFABMenu: React.FC<ReportFABMenuProps> = ({
   visible,
   onClose,
   onQuickReport,
+  onVoiceReport,
 }) => {
   const insets = useSafeAreaInsets();
 
@@ -89,25 +91,35 @@ export const ReportFABMenu: React.FC<ReportFABMenuProps> = ({
               </View>
             </Pressable>
 
-            {/* Nota de voz (Release 02) */}
+            {/* Nota de voz (Release 2 Sprint 1 — HU-2.3) */}
             <Pressable
-              style={[styles.optionCard, styles.optionCardDisabled]}
-              disabled
-              accessibilityLabel="Nota de voz, disponible en Release 02"
+              onPress={() => {
+                hapticService.medium();
+                onClose();
+                setTimeout(() => onVoiceReport(), 220);
+              }}
+              style={({ pressed }) => [
+                styles.optionCard,
+                {
+                  borderColor: colors.brand500,
+                  backgroundColor: 'rgba(18, 116, 117, 0.12)',
+                },
+                pressed && { opacity: 0.86 },
+              ]}
+              accessibilityLabel="Grabar nota de voz"
             >
-              <View style={[styles.optionIcon, styles.optionIconDisabled]}>
-                <Mic size={24} color={colors.textMuted} strokeWidth={2} />
+              <View style={[styles.optionIcon, { backgroundColor: colors.brand500 }]}>
+                <Mic size={24} color={colors.textPrimary} strokeWidth={2.2} />
               </View>
               <View style={styles.optionInfo}>
-                <Text style={[styles.optionTitle, { color: colors.textMuted }]}>
-                  Nota de voz
-                </Text>
+                <Text style={styles.optionTitle}>Nota de voz</Text>
                 <Text style={styles.optionDesc}>
-                  Graba un mensaje de audio corto
+                  Describe el incidente sin mirar la pantalla
                 </Text>
               </View>
-              <View style={styles.releaseBadge}>
-                <Text style={styles.releaseText}>Release 02</Text>
+              <View style={styles.liveChip}>
+                <View style={styles.liveDot} />
+                <Text style={styles.liveText}>Audio</Text>
               </View>
             </Pressable>
           </View>

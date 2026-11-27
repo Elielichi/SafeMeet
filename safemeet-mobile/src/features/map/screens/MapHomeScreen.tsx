@@ -38,6 +38,7 @@ import {
   Settings,
   ShieldCheck,
   User as UserIcon,
+  Users,
   X,
 } from 'lucide-react-native';
 import { colors, radii } from '../../../core/theme/tokens';
@@ -57,6 +58,7 @@ import { RouteSummarySheet } from '../../routing/components/RouteSummarySheet';
 import { RerouteAlertModal } from '../../routing/components/RerouteAlertModal';
 import { useRouteStore } from '../../../store/useRouteStore';
 import {
+  calculateSafeRoute,
   haversineMeters,
   PlaceSuggestion,
 } from '../../routing/services/routingService';
@@ -64,11 +66,19 @@ import {
 // Sprint 3 — reporting
 import { ReportFABMenu } from '../../reporting/components/ReportFABMenu';
 import { QuickReportSheet } from '../../reporting/components/QuickReportSheet';
+import { VoiceReportSheet } from '../../reporting/components/VoiceReportSheet';
 import { IncidentValidationSheet } from '../../reporting/components/IncidentValidationSheet';
 import { useReportStore } from '../../../store/useReportStore';
 
 // Sprint 4 — emergency
 import { EmergencyContactsModal } from '../../emergency/components/EmergencyContactsModal';
+
+// Release 2 Sprint 2 — group rooms
+import { useGroupStore } from '../../../store/useGroupStore';
+import { GroupEntrySheet } from '../../group/components/GroupEntrySheet';
+import { CreateRoomSheet } from '../../group/components/CreateRoomSheet';
+import { JoinRoomSheet } from '../../group/components/JoinRoomSheet';
+import { ActiveRoomOverlay } from '../../group/components/ActiveRoomOverlay';
 
 // ─── Constantes de ruta simulada para modo navegación ─────────────────────────
 const REROUTE_TIMEOUT_MS = 7000; // simula alerta 7s después de iniciar nav
@@ -132,7 +142,42 @@ export const MapHomeScreen: React.FC = () => {
   const [showSearch, setShowSearch] = useState(false);
   const [showFABMenu, setShowFABMenu] = useState(false);
   const [showQuickReport, setShowQuickReport] = useState(false);
+  const [showVoiceReport, setShowVoiceReport] = useState(false);
+  const [showGroupEntry, setShowGroupEntry] = useState(false);
+  const [showCreateRoom, setShowCreateRoom] = useState(false);
+  const [showJoinRoom, setShowJoinRoom] = useState(false);
+  const [showGroupMapOverlay, setShowGroupMapOverlay] = useState(false);
+  const [showGroupVenues, setShowGroupVenues] = useState(false);
+  const [minimizedHazard, setMinimizedHazard] = useState<string | null>(null);
   const [selectedIncident, setSelectedIncident] = useState<MapIncident | null>(null);
+
+  const {
+    activeRoom,
+    myParticipantId,
+    venues: groupVenues,
+    venueCategory,
+    venueRadiusMeters,
+    selectedVenue,
+    isLoadingVenues,
+    isLoading: isGroupLoading,
+    lastSyncedSeconds,
+    createRoom,
+    syncRoom,
+    calculateMidpoint,
+    fetchVenues,
+    selectVenue,
+    confirmVenue,
+    addDemoParticipants,
+    leaveRoom,
+  } = useGroupStore();
+
+  useEffect(() => {
+    if (!activeRoom) return;
+    const timer = setInterval(() => {
+      syncRoom();
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [activeRoom?.code, syncRoom]);
 
   // Toast de éxito
   const [successToast, setSuccessToast] = useState<string | null>(null);
@@ -270,7 +315,10 @@ export const MapHomeScreen: React.FC = () => {
 
   // ─── La hoja de navegación se muestra cuando isNavigating === true ─────────
   // rightControls sube si hay hoja visible
-  const rightControlsBottom = isNavigating
+  const isGroupMode = Boolean(activeRoom) && showGroupMapOverlay;
+  const rightControlsBottom = isGroupMode
+    ? insets.bottom + 260
+    : isNavigating
     ? insets.bottom + 160
     : showSummarySheet
     ? insets.bottom + 230
@@ -290,6 +338,10 @@ export const MapHomeScreen: React.FC = () => {
             ? { latitude: destination.latitude, longitude: destination.longitude }
             : null
         }
+        groupParticipants={isGroupMode && activeRoom ? activeRoom.participants : []}
+        groupMidpoint={isGroupMode && activeRoom ? activeRoom.midpoint : null}
+        groupVenues={isGroupMode && showGroupVenues ? groupVenues : []}
+        selectedVenueId={selectedVenue?.id ?? null}
         onMapReady={(ms) => {
           setIsMapLoading(false);
           setMapLoadMs(ms);
@@ -322,7 +374,7 @@ export const MapHomeScreen: React.FC = () => {
         pointerEvents="box-none"
       >
         {/* ── Banner de navegación activa (HU-1.4) ── */}
-        {isNavigating && routeResult?.nextInstruction ? (
+        {isGroupMode ? null : isNavigating && routeResult?.nextInstruction ? (
           <Pressable
             onPress={() => {
               hapticService.light();
@@ -381,13 +433,36 @@ export const MapHomeScreen: React.FC = () => {
         )}
 
         {/* ── Active Reports Badge ── */}
-        {!isNavigating ? (
+        {!isNavigating && !isGroupMode ? (
           <View style={styles.reportsBadge}>
             <AlertTriangle size={14} color={colors.textPrimary} />
             <Text style={styles.reportsBadgeText}>
               {incidents.length} reportes activos en esta zona
             </Text>
           </View>
+        ) : null}
+
+        {/* ── Insignia minimizada de advertencia en ruta (HU-1.3) ── */}
+        {isNavigating && minimizedHazard && !rerouteAlert ? (
+          <Pressable
+            onPress={() => {
+              hapticService.light();
+              triggerRerouteAlert({
+                id: `rr_reopen_${Date.now()}`,
+                title: minimizedHazard,
+                distanceMeters: 85,
+                extraMinutes: 2,
+                reportedAgo: 'en tu ruta',
+              });
+              setMinimizedHazard(null);
+            }}
+            style={styles.reportsBadge}
+          >
+            <AlertTriangle size={14} color={colors.textPrimary} />
+            <Text style={styles.reportsBadgeText}>
+              Precaución: {minimizedHazard}
+            </Text>
+          </Pressable>
         ) : null}
 
         {/* ── GPS Permission / Error ── */}
@@ -511,7 +586,7 @@ export const MapHomeScreen: React.FC = () => {
           BOTTOM OVERLAY — leyenda + FAB
           Se oculta durante navegación para dar espacio a la barra
       ════════════════════════════════════════════════════ */}
-      {!isNavigating ? (
+      {!isNavigating && !isGroupMode ? (
         <View
           style={[styles.bottomOverlay, { paddingBottom: insets.bottom + 14 }]}
           pointerEvents="box-none"
@@ -532,18 +607,123 @@ export const MapHomeScreen: React.FC = () => {
             <Text style={styles.attribution}>© OpenStreetMap · OpenFreeMap</Text>
           </View>
 
-          {/* FAB de reportar — abre ReportFABMenu (Sprint 3 HU-2.1) */}
-          <Pressable
-            onPress={() => {
-              hapticService.medium();
-              setShowFABMenu(true);
-            }}
-            style={({ pressed }) => [styles.fab, pressed && styles.fabPressed]}
-            accessibilityLabel="Reportar incidente"
-          >
-            <Megaphone size={26} color={colors.textInverse} strokeWidth={2.2} />
-          </Pressable>
+          <View style={styles.bottomRightActions}>
+            {/* Píldora Sala Grupal (Release 2 Sprint 2) */}
+            <Pressable
+              onPress={() => {
+                hapticService.light();
+                if (activeRoom) {
+                  setShowGroupMapOverlay(true);
+                } else {
+                  setShowGroupEntry(true);
+                }
+              }}
+              style={({ pressed }) => [
+                styles.groupPillBtn,
+                pressed && { opacity: 0.88 },
+              ]}
+              accessibilityLabel="Abrir sala grupal"
+            >
+              <Users size={18} color={colors.accent500} />
+              <Text style={styles.groupPillText}>
+                {activeRoom ? `Sala ${activeRoom.code}` : 'Sala grupal'}
+              </Text>
+            </Pressable>
+
+            {/* FAB de reportar — abre ReportFABMenu (Sprint 3 HU-2.1) */}
+            <Pressable
+              onPress={() => {
+                hapticService.medium();
+                setShowFABMenu(true);
+              }}
+              style={({ pressed }) => [styles.fab, pressed && styles.fabPressed]}
+              accessibilityLabel="Reportar incidente"
+            >
+              <Megaphone size={26} color={colors.textInverse} strokeWidth={2.2} />
+            </Pressable>
+          </View>
         </View>
+      ) : null}
+
+      {/* Release 2 Sprint 2 — Active Room Overlay */}
+      {isGroupMode && activeRoom ? (
+        <ActiveRoomOverlay
+          room={activeRoom}
+          myParticipantId={myParticipantId}
+          lastSyncedSeconds={lastSyncedSeconds}
+          isCalculatingMidpoint={isGroupLoading}
+          showVenuesView={showGroupVenues}
+          venues={groupVenues}
+          venueCategory={venueCategory}
+          venueRadiusMeters={venueRadiusMeters}
+          selectedVenue={selectedVenue}
+          isLoadingVenues={isLoadingVenues}
+          onLeave={() => {
+            setShowGroupVenues(false);
+            setShowGroupMapOverlay(false);
+            leaveRoom();
+          }}
+          onSimulateGroup={() => {
+            addDemoParticipants(currentLocation);
+            showSuccess('Integrantes de prueba conectados a la sala');
+          }}
+          onCalculateMidpoint={async () => {
+            setShowGroupVenues(false);
+            const mp = await calculateMidpoint(incidents);
+            if (mp) {
+              mapRef.current?.centerOn(mp.latitude, mp.longitude, 16);
+              showSuccess(
+                mp.adjustedForRisk
+                  ? 'Punto medio reubicado a zona segura'
+                  : 'Punto medio equitativo calculado'
+              );
+            }
+          }}
+          onExploreVenues={async () => {
+            setShowGroupVenues(true);
+            await fetchVenues('cafe', 500, incidents);
+          }}
+          onChangeVenueCategory={async (cat) => {
+            await fetchVenues(cat, venueRadiusMeters, incidents);
+          }}
+          onExpandVenueRadius={async (nextRadius) => {
+            await fetchVenues(venueCategory, nextRadius, incidents);
+          }}
+          onSelectVenue={(v) => selectVenue(v)}
+          onConfirmVenue={async (venue) => {
+            await confirmVenue(venue);
+            const destPlace: PlaceSuggestion = {
+              id: venue.id,
+              name: venue.name,
+              subtitle: venue.address,
+              latitude: venue.latitude,
+              longitude: venue.longitude,
+            };
+            setPendingDestination(destPlace);
+            setShowGroupVenues(false);
+            setShowGroupMapOverlay(false);
+            try {
+              const route = await computeRoute(currentLocation, destPlace);
+              if (route.safeCoordinates.length > 1) {
+                setTimeout(() => mapRef.current?.fitCoordinates(route.safeCoordinates), 400);
+              }
+            } catch {
+              const fallback = calculateSafeRoute(
+                currentLocation,
+                { latitude: venue.latitude, longitude: venue.longitude },
+                incidents
+              );
+              useRouteStore.setState({
+                origin: currentLocation,
+                destination: destPlace,
+                routeResult: fallback,
+                isCalculating: false,
+              });
+              setTimeout(() => mapRef.current?.fitCoordinates(fallback.safeCoordinates), 400);
+            }
+            showSuccess(`Encuentro confirmado en ${venue.name}`);
+          }}
+        />
       ) : null}
 
       {/* ════════════════════════════════════════════════════
@@ -553,10 +733,12 @@ export const MapHomeScreen: React.FC = () => {
         <RerouteAlertModal
           alert={rerouteAlert}
           onAcceptDetour={() => {
+            setMinimizedHazard(null);
             acceptDetour();
             showSuccess('Desvío seguro activado');
           }}
           onKeepRoute={() => {
+            setMinimizedHazard(rerouteAlert.title);
             dismissRerouteAlert();
           }}
         />
@@ -585,6 +767,56 @@ export const MapHomeScreen: React.FC = () => {
         visible={showFABMenu}
         onClose={() => setShowFABMenu(false)}
         onQuickReport={() => setShowQuickReport(true)}
+        onVoiceReport={() => setShowVoiceReport(true)}
+      />
+
+      {/* Release 2 Sprint 2 — Group Entry, Create Room & Join Room */}
+      <GroupEntrySheet
+        visible={showGroupEntry}
+        onClose={() => setShowGroupEntry(false)}
+        onCreateRoom={async () => {
+          await createRoom({
+            organizerName: profile?.name || user?.name || 'Organizador',
+            location: currentLocation,
+            consentGranted: true,
+          });
+          setShowCreateRoom(true);
+        }}
+        onJoinRoom={() => setShowJoinRoom(true)}
+      />
+
+      <CreateRoomSheet
+        visible={showCreateRoom}
+        room={activeRoom}
+        onClose={() => setShowCreateRoom(false)}
+        onGoToMap={() => {
+          setShowCreateRoom(false);
+          setShowGroupMapOverlay(true);
+        }}
+        onCopied={() => showSuccess('Código de invitación listo para compartir')}
+      />
+
+      <JoinRoomSheet
+        visible={showJoinRoom}
+        userName={profile?.name || user?.name || 'Peatón'}
+        userLocation={currentLocation}
+        onClose={() => setShowJoinRoom(false)}
+        onJoined={() => {
+          setShowJoinRoom(false);
+          setShowGroupMapOverlay(true);
+          showSuccess('Te uniste a la sala grupal');
+        }}
+      />
+
+      {/* Release 2 Sprint 1 — Voice Report Sheet (HU-2.3) */}
+      <VoiceReportSheet
+        visible={showVoiceReport}
+        userLocation={currentLocation}
+        currentStreet={undefined}
+        onClose={() => setShowVoiceReport(false)}
+        onSuccess={() => {
+          showSuccess('¡Nota de voz enviada al mapa! 🎙️');
+        }}
       />
 
       {/* Sprint 3 — Quick Report Sheet (HU-2.2) */}
@@ -1077,6 +1309,32 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 10,
     paddingLeft: 4,
+  },
+  bottomRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  groupPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    height: 48,
+    paddingHorizontal: 14,
+    borderRadius: radii.full,
+    backgroundColor: 'rgba(36, 22, 52, 0.96)',
+    borderWidth: 1.5,
+    borderColor: colors.brand500,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  groupPillText: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontWeight: '700',
   },
   // FAB
   fab: {

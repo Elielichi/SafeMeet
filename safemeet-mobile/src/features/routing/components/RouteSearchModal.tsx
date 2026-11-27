@@ -170,7 +170,7 @@ export const RouteSearchModal: React.FC<RouteSearchModalProps> = ({
               ListEmptyComponent={
                 !searching ? (
                   <Text style={styles.emptyText}>
-                    No se encontraron lugares para &quot;{query}&quot;.
+                    No se encontraron resultados
                   </Text>
                 ) : undefined
               }

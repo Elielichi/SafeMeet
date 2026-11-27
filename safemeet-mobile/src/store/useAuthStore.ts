@@ -95,26 +95,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await new Promise((resolve) => setTimeout(resolve, 650));
 
     const trimmed = identifier.trim();
-    if (!trimmed) {
+    const isValidEmail = method === 'email' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+    const isValidPhone = method === 'phone' && trimmed.replace(/\D/g, '').length >= 9;
+    const isPasswordSecure =
+      password.length >= 8 &&
+      /[A-Za-z]/.test(password) &&
+      /\d/.test(password) &&
+      /[^A-Za-z0-9]/.test(password);
+
+    if (!trimmed || (!isValidEmail && !isValidPhone) || !isPasswordSecure) {
       set({
         isLoading: false,
-        error: method === 'email' ? 'Ingresa un correo válido.' : 'Ingresa un número de teléfono válido.',
+        error: 'El formato del correo/teléfono es inválido o la contraseña no es segura',
       });
-      return false;
-    }
-
-    if (method === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      set({ isLoading: false, error: 'El formato del correo electrónico no es válido.' });
-      return false;
-    }
-
-    if (method === 'phone' && trimmed.replace(/\D/g, '').length < 9) {
-      set({ isLoading: false, error: 'Ingresa un número celular válido de al menos 9 dígitos.' });
-      return false;
-    }
-
-    if (password.length < 8) {
-      set({ isLoading: false, error: 'La contraseña debe tener al menos 8 caracteres.' });
       return false;
     }
 
@@ -203,7 +196,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (matchedTest.password !== password) {
         set({
           isLoading: false,
-          error: 'Contraseña incorrecta para la cuenta de prueba.',
+          error: 'Correo/teléfono o contraseña incorrectos',
         });
         return false;
       }
@@ -224,7 +217,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     if (password.length < 6) {
-      set({ isLoading: false, error: 'Credenciales inválidas. Verifica tu contraseña.' });
+      set({ isLoading: false, error: 'Correo/teléfono o contraseña incorrectos' });
       return false;
     }
 

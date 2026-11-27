@@ -3,13 +3,20 @@ import cors from "@fastify/cors";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import { pool } from "./db.js";
+import { runMigrations } from "./migrate.js";
+import { runSeed } from "./seed.js";
 import { registerAuth } from "./auth.js";
 import { registerEmergency } from "./emergency.js";
 import { registerReports } from "./reports.js";
+import { registerRooms } from "./rooms.js";
 import { searchPlaces } from "./nominatim.js";
 import { calculateRoute, checkRouteHazards } from "./routing.js";
 
 const app = Fastify({ logger: true });
+if (process.env.AUTO_MIGRATE !== "false") {
+  await runMigrations();
+  await runSeed();
+}
 await app.register(cors, { origin: process.env.CORS_ORIGIN?.split(",") ?? true });
 await app.register(swagger, {
   openapi: {
@@ -24,6 +31,7 @@ await app.register(swaggerUi, { routePrefix: "/docs" });
 await registerAuth(app);
 await registerReports(app);
 await registerEmergency(app);
+await registerRooms(app);
 
 app.get("/health", async () => {
   await pool.query("SELECT 1");

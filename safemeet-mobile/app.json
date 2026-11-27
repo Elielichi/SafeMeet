@@ -16,7 +16,8 @@
       "bundleIdentifier": "pe.edu.ulima.safemeet",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "SafeMeet requiere tu ubicación para mostrarte en el mapa y calcular rutas seguras a tu destino.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "Requerido para alertarte de peligros y permitir el seguimiento de emergencia en segundo plano."
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Requerido para alertarte de peligros y permitir el seguimiento de emergencia en segundo plano.",
+        "NSMicrophoneUsageDescription": "SafeMeet requiere acceso al micrófono para grabar reportes ciudadanos por nota de voz."
       }
     },
     "android": {
@@ -30,12 +31,16 @@
         "ACCESS_COARSE_LOCATION",
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_LOCATION",
+        "RECORD_AUDIO",
         "VIBRATE"
       ],
       "predictiveBackGestureEnabled": false
     },
     "web": {
       "favicon": "./assets/logoSafeMeet.png"
-    }
+    },
+    "plugins": [
+      "expo-audio"
+    ]
   }
 }
