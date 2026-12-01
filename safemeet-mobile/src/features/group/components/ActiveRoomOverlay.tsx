@@ -10,6 +10,7 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   Share,
@@ -25,12 +26,14 @@ import {
   Clock,
   Crown,
   Footprints,
+  LogOut,
   MapPin,
   RefreshCw,
   Share2,
   ShieldCheck,
   Store,
   Target,
+  Trash2,
   UserPlus,
 } from 'lucide-react-native';
 import { colors, radii } from '../../../core/theme/tokens';
@@ -53,6 +56,7 @@ interface ActiveRoomOverlayProps {
   selectedVenue: GroupVenue | null;
   isLoadingVenues: boolean;
   onLeave: () => void;
+  onMinimize?: () => void;
   onSimulateGroup: () => void;
   onCalculateMidpoint: () => void;
   onExploreVenues: () => void;
@@ -82,6 +86,7 @@ export const ActiveRoomOverlay: React.FC<ActiveRoomOverlayProps> = ({
   selectedVenue,
   isLoadingVenues,
   onLeave,
+  onMinimize,
   onSimulateGroup,
   onCalculateMidpoint,
   onExploreVenues,
@@ -110,6 +115,24 @@ export const ActiveRoomOverlay: React.FC<ActiveRoomOverlayProps> = ({
     }
   };
 
+  const handleConfirmLeaveOrDissolve = () => {
+    hapticService.medium();
+    Alert.alert(
+      amOrganizer ? 'Disolver sala grupal' : 'Salir de la sala',
+      amOrganizer
+        ? 'Se cerrará la sala para todos los integrantes y se eliminarán las ubicaciones temporales.'
+        : 'Dejarás de compartir tu ubicación con esta sala.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: amOrganizer ? 'Disolver sala' : 'Salir',
+          style: 'destructive',
+          onPress: onLeave,
+        },
+      ]
+    );
+  };
+
   const nextRadius = venueRadiusMeters < 500 ? 500 : 1000;
 
   return (
@@ -125,13 +148,15 @@ export const ActiveRoomOverlay: React.FC<ActiveRoomOverlayProps> = ({
               hapticService.light();
               if (selectedVenue) {
                 onSelectVenue(null);
+              } else if (onMinimize) {
+                onMinimize();
               } else {
-                onLeave();
+                handleConfirmLeaveOrDissolve();
               }
             }}
             hitSlop={10}
             style={styles.backBtn}
-            accessibilityLabel={selectedVenue ? 'Volver a locales' : 'Salir de la sala grupal'}
+            accessibilityLabel={selectedVenue ? 'Volver a locales' : 'Volver al mapa'}
           >
             <ChevronLeft size={20} color={colors.textPrimary} />
           </Pressable>
@@ -148,6 +173,22 @@ export const ActiveRoomOverlay: React.FC<ActiveRoomOverlayProps> = ({
             <View style={styles.liveDot} />
             <Text style={styles.liveText}>En vivo</Text>
           </View>
+
+          <Pressable
+            onPress={handleConfirmLeaveOrDissolve}
+            style={styles.leavePillBtn}
+            hitSlop={8}
+            accessibilityLabel={amOrganizer ? 'Disolver sala' : 'Salir de la sala'}
+          >
+            {amOrganizer ? (
+              <Trash2 size={13} color="#FF7A52" />
+            ) : (
+              <LogOut size={13} color="#FF7A52" />
+            )}
+            <Text style={styles.leavePillText}>
+              {amOrganizer ? 'Disolver' : 'Salir'}
+            </Text>
+          </Pressable>
         </View>
       </View>
 
@@ -618,6 +659,22 @@ const styles = StyleSheet.create({
   },
   liveText: {
     color: colors.textPrimary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  leavePillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(204, 65, 19, 0.16)',
+    borderWidth: 1,
+    borderColor: colors.danger,
+    borderRadius: radii.full,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  leavePillText: {
+    color: '#FF7A52',
     fontSize: 11,
     fontWeight: '700',
   },

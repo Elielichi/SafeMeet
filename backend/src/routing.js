@@ -2,8 +2,22 @@ import { query } from "./db.js";
 
 const WALKING_SPEED_MPS = 1.25;
 const MAX_SNAP_DISTANCE_M = 1500;
-const OSRM_FOOT_URL =
-  process.env.OSRM_URL?.trim() || "https://router.project-osrm.org";
+const ROUTE_CACHE_TTL_MS = 30_000;
+const ROUTE_CACHE_MAX = 100;
+const routeCache = new Map();
+const OSM_FOOT_SERVERS = [
+  process.env.OSRM_FOOT_URL?.trim() || "https://routing.openstreetmap.de/routed-foot",
+  process.env.OSRM_URL?.trim() || "https://router.project-osrm.org",
+];
+
+export function clearRouteCache() {
+  routeCache.clear();
+}
+
+function makeRouteCacheKey(origin, destination, excludedTags) {
+  const r = (n) => Number(n).toFixed(4);
+  return `${r(origin.lat)},${r(origin.lng)}->${r(destination.lat)},${r(destination.lng)}|${excludedTags.join(",")}`;
+}
 
 export function edgePenalty(filters = {}) {
   const blocked = [];
@@ -28,37 +42,43 @@ function buildTagsSql(excludedTags) {
 }
 
 async function fetchOsrmFootRoute(origin, destination) {
-  const url = `${OSRM_FOOT_URL.replace(/\/+$/, "")}/route/v1/foot/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson&steps=true`;
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8000);
-  try {
-    const res = await fetch(url, {
-      headers: { Accept: "application/json" },
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const route = data?.routes?.[0];
-    if (!route?.geometry?.coordinates || route.geometry.coordinates.length < 2) {
-      return null;
+  for (const baseUrl of OSM_FOOT_SERVERS) {
+    const url = `${baseUrl.replace(/\/+$/, "")}/route/v1/foot/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson&steps=true`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 7000);
+    try {
+      const res = await fetch(url, {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "SafeMeet/1.0 (pedestrian-routing)",
+        },
+        signal: controller.signal,
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const route = data?.routes?.[0];
+      if (!route?.geometry?.coordinates || route.geometry.coordinates.length < 2) {
+        continue;
+      }
+      const firstStep = route.legs?.[0]?.steps?.[0];
+      return {
+        geometry: route.geometry,
+        distance: Math.max(50, Math.round(route.distance)),
+        duration: Math.max(40, Math.round(route.distance / WALKING_SPEED_MPS)),
+        nextInstruction: firstStep?.name
+          ? {
+              distanceMeters: Math.max(20, Math.round(firstStep.distance || 80)),
+              text: `Camina por ${firstStep.name}`,
+            }
+          : undefined,
+      };
+    } catch {
+      // Probar siguiente servidor peatonal
+    } finally {
+      clearTimeout(timeoutId);
     }
-    const firstStep = route.legs?.[0]?.steps?.[0];
-    return {
-      geometry: route.geometry,
-      distance: Math.max(50, Math.round(route.distance)),
-      duration: Math.max(40, Math.round(route.distance / WALKING_SPEED_MPS)),
-      nextInstruction: firstStep?.name
-        ? {
-            distanceMeters: Math.max(20, Math.round(firstStep.distance || 80)),
-            text: `Camina por ${firstStep.name}`,
-          }
-        : undefined,
-    };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeoutId);
   }
+  return null;
 }
 
 async function findNearbyPenalizedReports(origin, destination, usedEdgeIds = []) {
@@ -146,6 +166,12 @@ async function findNearbyPenalizedReports(origin, destination, usedEdgeIds = [])
 
 export async function calculateRoute({ origin, destination, filters = {} }) {
   const excludedTags = edgePenalty(filters);
+  const cacheKey = makeRouteCacheKey(origin, destination, excludedTags);
+  const cached = routeCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
   const tagsSql = buildTagsSql(excludedTags);
 
   const snapCheck = await query(
@@ -255,7 +281,7 @@ export async function calculateRoute({ origin, destination, filters = {} }) {
   if (osrmRoute) {
     const penalizedSegments = await findNearbyPenalizedReports(origin, destination);
     const avoidedSegmentsCount = penalizedSegments.length;
-    return {
+    const resultPayload = {
       type: "Feature",
       properties: {
         distance: osrmRoute.distance,
@@ -271,6 +297,15 @@ export async function calculateRoute({ origin, destination, filters = {} }) {
       },
       geometry: osrmRoute.geometry,
     };
+    if (routeCache.size >= ROUTE_CACHE_MAX) {
+      const oldestKey = routeCache.keys().next().value;
+      routeCache.delete(oldestKey);
+    }
+    routeCache.set(cacheKey, {
+      value: resultPayload,
+      expiresAt: Date.now() + ROUTE_CACHE_TTL_MS,
+    });
+    return resultPayload;
   }
 
   const error = new Error(

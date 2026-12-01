@@ -255,7 +255,7 @@ async function fetchOpenStreetMapVenues(center, radiusMeters, category) {
 
 export async function registerRooms(app) {
   // HU-3.1: Crear sala grupal y registrar ubicación inicial del organizador
-  app.post("/api/v1/rooms", async (request, reply) => {
+  app.post("/api/v1/rooms", { preHandler: [app.requireAuthIfEnabled] }, async (request, reply) => {
     const body = request.body ?? {};
     const organizerName = String(body.organizerName ?? body.name ?? "Organizador").trim().slice(0, 80);
     const title = String(body.title ?? `Encuentro de ${organizerName}`).trim().slice(0, 100);
@@ -311,7 +311,7 @@ export async function registerRooms(app) {
   });
 
   // HU-3.2: Unirse a sala grupal mediante código o enlace
-  app.post("/api/v1/rooms/:code/join", async (request, reply) => {
+  app.post("/api/v1/rooms/:code/join", { preHandler: [app.requireAuthIfEnabled] }, async (request, reply) => {
     const code = normalizeRoomCode(request.params.code);
     const data = await fetchRoomWithParticipants(code);
     if (!data) {
@@ -385,7 +385,7 @@ export async function registerRooms(app) {
   });
 
   // HU-3.3 (Release 2 Sprint 3): Calcular punto medio equitativo y reubicar si hay reportes activos
-  app.post("/api/v1/rooms/:code/midpoint", async (request) => {
+  app.post("/api/v1/rooms/:code/midpoint", { preHandler: [app.requireAuthIfEnabled] }, async (request) => {
     const code = normalizeRoomCode(request.params.code);
     const data = await fetchRoomWithParticipants(code);
     if (!data) throw createHttpError(404, "Sala no encontrada o expirada.");
@@ -556,5 +556,34 @@ export async function registerRooms(app) {
       selectedPlace: venue,
       room: serializeRoom(refreshed.room, refreshed.participants),
     };
+  });
+
+  // HU-3.1 / HU-3.2: Salir de sala (integrante) o Disolver sala (organizador)
+  app.delete("/api/v1/rooms/:code/leave", async (request) => {
+    const code = normalizeRoomCode(request.params.code);
+    const data = await fetchRoomWithParticipants(code);
+    if (!data) {
+      return { action: "dissolved", code };
+    }
+
+    const participantId = request.body?.participantId ?? request.query?.participantId;
+    const caller = participantId
+      ? data.participants.find((p) => p.id === participantId)
+      : data.participants.find((p) => p.is_organizer);
+
+    if (!caller || caller.is_organizer) {
+      await query(
+        "UPDATE group_rooms SET status = 'closed', updated_at = NOW() WHERE id = $1",
+        [data.room.id]
+      );
+      await query("DELETE FROM group_participants WHERE room_id = $1", [data.room.id]);
+      return { action: "dissolved", code };
+    }
+
+    await query(
+      "DELETE FROM group_participants WHERE id = $1 AND room_id = $2",
+      [caller.id, data.room.id]
+    );
+    return { action: "left", code };
   });
 }

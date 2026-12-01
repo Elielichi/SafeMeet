@@ -95,6 +95,7 @@ interface GroupState {
   confirmVenue: (venue: GroupVenue) => Promise<GroupVenue>;
   addDemoParticipants: (center: Coordinates) => void;
   setActiveRoom: (room: GroupRoom | null) => void;
+  leaveOrDissolveRoom: () => Promise<'left' | 'dissolved'>;
   leaveRoom: () => void;
 }
 
@@ -305,6 +306,17 @@ export const useGroupStore = create<GroupState>((set, get) => ({
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
+      if (res.status === 404) {
+        set({
+          activeRoom: null,
+          myParticipantId: null,
+          venues: [],
+          selectedVenue: null,
+          isSyncing: false,
+          error: 'La sala fue disuelta por el organizador.',
+        });
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         set({
@@ -595,6 +607,35 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   },
 
   setActiveRoom: (room) => set({ activeRoom: room }),
+
+  leaveOrDissolveRoom: async () => {
+    const { activeRoom, myParticipantId } = get();
+    const me = activeRoom?.participants.find((p) => p.id === myParticipantId);
+    const fallbackAction: 'left' | 'dissolved' =
+      !me || me.isOrganizer ? 'dissolved' : 'left';
+
+    if (activeRoom) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3000);
+        await fetch(
+          `${API_BASE_URL}/api/v1/rooms/${encodeURIComponent(activeRoom.code)}/leave`,
+          {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ participantId: myParticipantId }),
+            signal: controller.signal,
+          }
+        );
+        clearTimeout(timeoutId);
+      } catch {
+        // Ignorar si está en modo local
+      }
+    }
+
+    get().leaveRoom();
+    return fallbackAction;
+  },
 
   leaveRoom: () =>
     set({

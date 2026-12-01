@@ -101,6 +101,16 @@ export async function registerAuth(app) {
     }
   });
 
+  app.decorate("requireAuthIfEnabled", async (request, reply) => {
+    if (process.env.REQUIRE_AUTH === "true") {
+      try {
+        await request.jwtVerify();
+      } catch {
+        return reply.code(401).send({ message: "Se requiere iniciar sesión para realizar esta acción." });
+      }
+    }
+  });
+
   // HU-4.1: Registro de usuario
   app.post("/api/v1/auth/register", async (request, reply) => {
     const { fullName, name, email, phone, identifier, password } = request.body ?? {};

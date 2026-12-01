@@ -160,7 +160,7 @@ export async function registerReports(app) {
   });
 
   // HU-2.2: Reporte rápido con una o más etiquetas
-  app.post("/api/v1/reports", async (request, reply) => {
+  app.post("/api/v1/reports", { preHandler: [app.requireAuthIfEnabled] }, async (request, reply) => {
     const body = request.body ?? {};
     const lat = Number(body.latitude ?? body.lat);
     const lng = Number(body.longitude ?? body.lng);
@@ -210,7 +210,7 @@ export async function registerReports(app) {
   });
 
   // HU-2.3 (Release 2 Sprint 1): Ingesta de reporte por nota de voz y extracción de metadatos
-  app.post("/api/v1/reports/voice", async (request, reply) => {
+  app.post("/api/v1/reports/voice", { preHandler: [app.requireAuthIfEnabled] }, async (request, reply) => {
     const body = request.body ?? {};
     const lat = Number(body.latitude ?? body.lat);
     const lng = Number(body.longitude ?? body.lng);
@@ -263,7 +263,7 @@ export async function registerReports(app) {
   });
 
   // HU-2.4: Validación comunitaria ("Sigue ocurriendo" vs "Ya no está")
-  app.post("/api/v1/reports/:id/validate", async (request) => {
+  app.post("/api/v1/reports/:id/validate", { preHandler: [app.requireAuthIfEnabled] }, async (request) => {
     const { id } = request.params;
     const action = request.body?.action;
     if (action !== "confirm" && action !== "dismiss") {

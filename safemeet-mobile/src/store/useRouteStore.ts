@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { Coordinates } from './useLocationStore';
 import {
   calculateBackendSafeRoute,
+  haversineMeters,
   PlaceSuggestion,
   SafeRouteResult,
 } from '../features/routing/services/routingService';
@@ -29,6 +30,7 @@ interface RouteState {
     originCoords: Coordinates,
     destinationPlace: PlaceSuggestion
   ) => Promise<SafeRouteResult>;
+  refreshNavigationRoute: (currentCoords: Coordinates) => Promise<void>;
   startNavigation: () => void;
   stopNavigation: () => void;
   triggerRerouteAlert: (alert: RerouteAlert) => void;
@@ -76,6 +78,64 @@ export const useRouteStore = create<RouteState>((set, get) => ({
   },
 
   startNavigation: () => set({ isNavigating: true }),
+
+  refreshNavigationRoute: async (currentCoords) => {
+    const { isNavigating, destination, routeResult } = get();
+    if (!isNavigating || !destination) return;
+
+    const remainingDirect = haversineMeters(currentCoords, {
+      latitude: destination.latitude,
+      longitude: destination.longitude,
+    });
+
+    if (remainingDirect <= 25 && routeResult) {
+      set({
+        origin: currentCoords,
+        routeResult: {
+          ...routeResult,
+          safeCoordinates: [
+            [currentCoords.longitude, currentCoords.latitude],
+            [destination.longitude, destination.latitude],
+          ],
+          distanceMeters: Math.round(remainingDirect),
+          estimatedMinutes: 0,
+          nextInstruction: {
+            distanceMeters: Math.round(remainingDirect),
+            text: `Has llegado a ${destination.name}`,
+          },
+        },
+      });
+      return;
+    }
+
+    try {
+      const updated = await calculateBackendSafeRoute(currentCoords, destination);
+      if (get().isNavigating && get().destination?.id === destination.id) {
+        set({
+          origin: currentCoords,
+          routeResult: updated,
+        });
+      }
+    } catch {
+      // Si falla red momentáneamente, al menos recalcular distancia y tiempo restantes localmente
+      if (routeResult && get().isNavigating) {
+        const estDist = Math.round(remainingDirect * 1.2);
+        const estMin = Math.max(1, Math.ceil(estDist / 75));
+        set({
+          origin: currentCoords,
+          routeResult: {
+            ...routeResult,
+            distanceMeters: estDist,
+            estimatedMinutes: estMin,
+            nextInstruction: {
+              ...routeResult.nextInstruction,
+              distanceMeters: Math.min(routeResult.nextInstruction.distanceMeters, estDist),
+            },
+          },
+        });
+      }
+    }
+  },
 
   stopNavigation: () => set({ isNavigating: false, rerouteAlert: null }),
 

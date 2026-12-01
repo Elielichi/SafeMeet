@@ -44,6 +44,7 @@ import {
 import { colors, radii } from '../../../core/theme/tokens';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useProfileStore } from '../../../store/useProfileStore';
+import type { Coordinates } from '../../../store/useLocationStore';
 import { hapticService } from '../../../services/hapticService';
 import {
   SafeMeetMapRef,
@@ -59,6 +60,7 @@ import { RerouteAlertModal } from '../../routing/components/RerouteAlertModal';
 import { useRouteStore } from '../../../store/useRouteStore';
 import {
   calculateSafeRoute,
+  formatDistanceLabel,
   haversineMeters,
   PlaceSuggestion,
 } from '../../routing/services/routingService';
@@ -121,6 +123,7 @@ export const MapHomeScreen: React.FC = () => {
     isNavigating,
     rerouteAlert,
     computeRoute,
+    refreshNavigationRoute,
     startNavigation,
     stopNavigation,
     clearRoute,
@@ -168,7 +171,7 @@ export const MapHomeScreen: React.FC = () => {
     selectVenue,
     confirmVenue,
     addDemoParticipants,
-    leaveRoom,
+    leaveOrDissolveRoom,
   } = useGroupStore();
 
   useEffect(() => {
@@ -254,8 +257,40 @@ export const MapHomeScreen: React.FC = () => {
   const [pendingDestination, setPendingDestination] =
     useState<PlaceSuggestion | null>(null);
 
-  // ─── Reroute alert timer (simulado en navegación) ──────────────────────────
+  // ─── Reroute alert timer & recálculo dinámico al caminar (HU-1.3 / HU-1.5) ──
   const rerouteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastNavCalcRef = useRef<{ coords: Coordinates; at: number } | null>(null);
+  const isRefreshingNavRef = useRef(false);
+
+  useEffect(() => {
+    if (!isNavigating || !destination) {
+      lastNavCalcRef.current = null;
+      return;
+    }
+
+    const now = Date.now();
+    const last = lastNavCalcRef.current;
+    if (!last) {
+      lastNavCalcRef.current = { coords: currentLocation, at: now };
+      return;
+    }
+
+    const movedMeters = haversineMeters(last.coords, currentLocation);
+    const elapsedMs = now - last.at;
+    if (movedMeters >= 20 && elapsedMs >= 4000 && !isRefreshingNavRef.current) {
+      lastNavCalcRef.current = { coords: currentLocation, at: now };
+      isRefreshingNavRef.current = true;
+      refreshNavigationRoute(currentLocation).finally(() => {
+        isRefreshingNavRef.current = false;
+      });
+    }
+  }, [
+    isNavigating,
+    destination,
+    currentLocation.latitude,
+    currentLocation.longitude,
+    refreshNavigationRoute,
+  ]);
 
   useEffect(() => {
     if (isNavigating) {
@@ -433,7 +468,7 @@ export const MapHomeScreen: React.FC = () => {
         )}
 
         {/* ── Active Reports Badge ── */}
-        {!isNavigating && !isGroupMode ? (
+        {!isNavigating && !isGroupMode && !showSummarySheet ? (
           <View style={styles.reportsBadge}>
             <AlertTriangle size={14} color={colors.textPrimary} />
             <Text style={styles.reportsBadgeText}>
@@ -562,9 +597,13 @@ export const MapHomeScreen: React.FC = () => {
       {isNavigating && routeResult ? (
         <View style={[styles.navBottomStrip, { paddingBottom: insets.bottom + 12 }]}>
           <View style={styles.navStripLeft}>
-            <Text style={styles.navStripEta}>{routeResult.estimatedMinutes} min</Text>
+            <Text style={styles.navStripEta}>
+              {routeResult.estimatedMinutes <= 0
+                ? 'Llegaste'
+                : `${routeResult.estimatedMinutes} min`}
+            </Text>
             <Text style={styles.navStripDist}>
-              {Math.round(routeResult.distanceMeters / 100) / 10} km · a pie
+              {formatDistanceLabel(routeResult.distanceMeters)} · a pie
             </Text>
           </View>
           <Pressable
@@ -586,7 +625,7 @@ export const MapHomeScreen: React.FC = () => {
           BOTTOM OVERLAY — leyenda + FAB
           Se oculta durante navegación para dar espacio a la barra
       ════════════════════════════════════════════════════ */}
-      {!isNavigating && !isGroupMode ? (
+      {!isNavigating && !isGroupMode && !showSummarySheet ? (
         <View
           style={[styles.bottomOverlay, { paddingBottom: insets.bottom + 14 }]}
           pointerEvents="box-none"
@@ -658,10 +697,19 @@ export const MapHomeScreen: React.FC = () => {
           venueRadiusMeters={venueRadiusMeters}
           selectedVenue={selectedVenue}
           isLoadingVenues={isLoadingVenues}
-          onLeave={() => {
+          onMinimize={() => {
             setShowGroupVenues(false);
             setShowGroupMapOverlay(false);
-            leaveRoom();
+          }}
+          onLeave={async () => {
+            const action = await leaveOrDissolveRoom();
+            setShowGroupVenues(false);
+            setShowGroupMapOverlay(false);
+            showSuccess(
+              action === 'dissolved'
+                ? 'Sala grupal disuelta'
+                : 'Saliste de la sala grupal'
+            );
           }}
           onSimulateGroup={() => {
             addDemoParticipants(currentLocation);
