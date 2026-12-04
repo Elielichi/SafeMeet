@@ -164,7 +164,7 @@ async function findNearbyPenalizedReports(origin, destination, usedEdgeIds = [])
   }
 }
 
-export async function calculateRoute({ origin, destination, filters = {} }) {
+export async function MotorEnrutamiento({ origin, destination, filters = {} }) {
   const excludedTags = edgePenalty(filters);
   const cacheKey = makeRouteCacheKey(origin, destination, excludedTags);
   const cached = routeCache.get(cacheKey);

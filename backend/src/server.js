@@ -9,10 +9,10 @@ import { runMigrations } from "./migrate.js";
 import { runSeed } from "./seed.js";
 import { registerAuth } from "./auth.js";
 import { registerEmergency } from "./emergency.js";
-import { registerReports } from "./reports.js";
+import { SafeCrowdsourcing } from "./reports.js";
 import { registerRooms } from "./rooms.js";
 import { searchPlaces } from "./nominatim.js";
-import { calculateRoute, checkRouteHazards } from "./routing.js";
+import { MotorEnrutamiento, checkRouteHazards } from "./routing.js";
 
 function validPoint(point) {
   return (
@@ -71,7 +71,7 @@ export async function buildApp({
   await app.register(swaggerUi, { routePrefix: "/docs" });
 
   await registerAuth(app);
-  await registerReports(app);
+  await SafeCrowdsourcing(app);
   await registerEmergency(app);
   await registerRooms(app);
 
@@ -127,7 +127,7 @@ export async function buildApp({
         .code(400)
         .send({ message: "origin y destination requieren lat y lng válidos." });
     }
-    return calculateRoute(body);
+    return MotorEnrutamiento(body);
   };
 
   const routeSchema = {

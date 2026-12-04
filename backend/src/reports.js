@@ -115,7 +115,7 @@ async function tryGetOptionalUserId(request) {
   }
 }
 
-export async function registerReports(app) {
+export async function SafeCrowdsourcing(app) {
   // Listar reportes activos cercanos (o todos los vigentes)
   app.get("/api/v1/reports", async (request) => {
     const { lat, lng, radius } = request.query ?? {};
